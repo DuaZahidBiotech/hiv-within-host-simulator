@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "HIV Within-Host Simulator"
+type: software
+version: 1.0.0
+date-released: 2026-12-22
+license: MIT
+abstract: "Interactive browser-based simulator of HIV infection dynamics: CD4 decline, viral load, antiretroviral therapy, adherence, drug resistance and treatment interruption."
+authors:
+  - family-names: "Muhammad Zahid"
+    given-names: "DuaZahid"
+    affiliation: "International Islamic University, Islamabad"
+repository-code: "https://github.com/DuaZahidBiotech/hiv-within-host-simulator"
+keywords: [HIV, AIDS, immunology, viral dynamics, simulation, education]

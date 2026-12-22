@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HIV Within-Host Simulator: CD4, Viral Load, ART & Resistance</title>
+<meta name="description" content="Interactive immunology simulator of HIV infection, antiretroviral therapy, adherence, resistance and the path to AIDS.">
+<style>
+:root{--bg:#f6f7f8;--fg:#14202b;--mut:#5b6b78;--card:#fff;--bd:#dde3e8;--acc:#0f766e;--bad:#dc2626;--warn:#d97706;--ok:#15803d;--art:rgba(15,118,110,.12)}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1419;--fg:#e6edf2;--mut:#93a4b1;--card:#161e25;--bd:#27333d;--acc:#2dd4bf;--bad:#f87171;--warn:#fbbf24;--ok:#4ade80;--art:rgba(45,212,191,.14)}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header,main,footer{max-width:1180px;margin:0 auto;padding:16px}
+h1{font-size:1.5rem;margin:.2em 0}h2{font-size:1rem;margin:0 0 8px}p.sub{margin:0;color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button,select{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)}button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.grid{display:grid;grid-template-columns:300px 1fr;gap:16px}@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px}
+label{display:block;margin:10px 0 2px;font-size:.85rem;color:var(--mut)}label b{color:var(--fg);float:right}
+input[type=range]{width:100%;accent-color:var(--acc)}select{width:100%}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.m small{color:var(--mut);display:block}.m strong{font-size:1.5rem}.m span{font-size:.8rem;color:var(--mut)}
+canvas{width:100%;height:210px;display:block}
+.tabs{display:flex;gap:6px;margin-bottom:8px}.tx{min-height:120px}.tx li{margin:4px 0}
+.bar{height:10px;border-radius:5px;background:var(--bd);margin:2px 0 8px}.bar i{display:block;height:100%;border-radius:5px;background:var(--acc)}
+.warn{color:var(--bad)}.fine{font-size:.8rem;color:var(--mut)}code{background:var(--bg);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+ <h1>HIV Within-Host Simulator</h1>
+ <p class="sub">Watch CD4 cells, viral load, treatment, adherence and drug resistance interact over 15 years. Change a setting and the model re-runs instantly.</p>
+ <div class="row" id="presets"></div>
+</header>
+<main class="grid">
+<aside class="card">
+ <h2>Patient and treatment</h2>
+ <label>Baseline CD4 (cells/µL) <b id="o_cd4"></b></label><input type="range" id="cd4" min="400" max="1500" step="50">
+ <label>Viral set-point at 6–12 months (log₁₀ copies/mL) <b id="o_vlsp"></b></label><input type="range" id="vlsp" min="3" max="6" step=".1">
+ <label>Progression speed <b id="o_speed"></b></label><input type="range" id="speed" min=".5" max="2.5" step=".1">
+ <label>Antiretroviral regimen</label><select id="reg"></select>
+ <label>ART start (years after infection) <b id="o_start"></b></label><input type="range" id="start" min=".1" max="14" step=".1">
+ <label>Adherence <b id="o_adh"></b></label><input type="range" id="adh" min="20" max="100" step="1">
+ <label>Treatment interruption starts (year, 0 = none) <b id="o_intS"></b></label><input type="range" id="intS" min="0" max="14" step=".5">
+ <label>Interruption length (months) <b id="o_intL"></b></label><input type="range" id="intL" min="1" max="24" step="1">
+ <div class="row"><button id="csv">Export CSV</button></div>
+ <p class="fine">Educational model. Not for diagnosis or treatment decisions.</p>
+</aside>
+<section>
+ <div class="metrics" id="metrics"></div>
+ <div class="card" style="margin-bottom:12px">
+  <div class="row" style="margin:0 0 8px;align-items:center"><button id="play">▶ Play</button>
+   <input type="range" id="scrub" min="0" max="1" value="0" style="flex:1" aria-label="Time after infection"><b id="tlabel"></b></div>
+  <h2>CD4 count (cells/µL)</h2><canvas id="c1" role="img" aria-label="CD4 count over time"></canvas>
+  <h2 style="margin-top:10px">Viral load (copies/mL, log scale)</h2><canvas id="c2" role="img" aria-label="Viral load over time"></canvas>
+  <p class="fine">Shaded teal = on ART. Red zone = CD4 below 200 (advanced HIV disease per WHO). Dashed lines mark the 50 copies/mL detection limit and the 200 copies/mL U=U threshold.</p>
+ </div>
+ <div class="card" style="margin-bottom:12px">
+  <div class="tabs" id="tabs"></div><div class="tx" id="tx"></div>
+ </div>
+ <div class="card">
+  <h2>Why this matters in Pakistan (2024 estimates, WHO/UNAIDS)</h2>
+  <div class="fine">Know their status: 21%</div><div class="bar"><i style="width:21%"></i></div>
+  <div class="fine">On treatment: 16%</div><div class="bar"><i style="width:16%"></i></div>
+  <div class="fine">Virally suppressed: 7%</div><div class="bar"><i style="width:7%"></i></div>
+  <p class="fine">Estimates of people living with HIV range from about 350,000 (UNAIDS 2024) to 417,000 (WHO figures presented to parliament, Oct 2026); some experts question the modelled numbers. Whatever the true figure, most people are diagnosed late. Try the <b>Late presenter</b> preset to see the cost of delay.</p>
+ </div>
+<details class="card" style="margin-top:12px"><summary><b>Model validation: what matches published data and what does not</b></summary>
+<table style="width:100%;font-size:.85rem;border-collapse:collapse;margin-top:8px"><tr><th align=left>Feature</th><th align=left>Published</th><th align=left>This model</th></tr>
+<tr><td>Time with CD4 &gt;500 / &gt;350 / &gt;200 (untreated)</td><td>≈3.3 / 6.0 / 11.5 y</td><td>≈2.4 / 5.0 / 12 y</td></tr>
+<tr><td>Eclipse phase to first detectable virus</td><td>≈10 days</td><td>≈10 days (V starts at 10⁻³)</td></tr>
+<tr><td>Peak viral load</td><td>≈10⁶·⁷ at 3–4 weeks</td><td><b>≈10⁵·⁷ at 3 weeks (about 1 log too low)</b></td></tr>
+<tr><td>Rebound ≥1000 copies/mL after stopping ART</td><td>median 22 days (range 13–230)</td><td>≈15 days (fast end of the range)</td></tr>
+<tr><td>Latent reservoir half-life on ART</td><td>≈44 months</td><td>44 months</td></tr>
+<tr><td>CD4 gain after late ART start</td><td>≈+165 in year 1, then slow</td><td><b>≈+290 in year 1 (too fast)</b></td></tr>
+<tr><td>CD4 change in first month after stopping ART</td><td>≈ −45 per week</td><td>≈ −200 per month</td></tr>
+<tr><td>Viral set-point stability (untreated)</td><td>stable for years, rises late</td><td>drifts up ≈0.2 log/year early (too fast)</td></tr>
+<tr><td>Reservoir size</td><td>~10²–10³ HIV DNA per 10⁶ CD4</td><td>shown only in relative units</td></tr></table>
+<p class="fine">Known limits: a target-cell model cannot reproduce the full acute peak; CD4 decline here is smoother than the stepwise, highly variable decline seen in real patients (individual variation is large); no CD4 percentage, CD8 or CD4:CD8 ratio; no TB or other co-infections; no mortality. Regional data suggest faster progression in Asian cohorts (median survival ≈8 years vs ≈13 in Europe), so use the progression-speed slider.</p></details>
+</section>
+</main>
+<footer class="fine">
+ <b>Model.</b> Target-cell ODE system after Perelson et al. (1993) and Nowak &amp; Bangham (1996): activated CD4 target cells <code>T</code>, productively infected cells <code>I</code> (wild-type and resistant), latent reservoir <code>L</code>, free virus <code>V</code>, plus a slow immune-reserve variable <code>H</code> that falls with chronic viraemia and recovers on ART (this explains years-long decline, which the basic model cannot). Cytotoxic T-cell control is a time-dependent increase in infected-cell death. Parameters are stylised, not fitted to any patient.<br>
+ <b>Clinical thresholds.</b> WHO: advanced HIV disease = CD4 &lt; 200 or WHO stage 3/4; CD4 &lt; 100 triggers cryptococcal antigen screening; treatment failure = two consecutive viral loads ≥ 1000 copies/mL; U=U at &lt; 200 copies/mL.<br>
+ <b>Sources.</b> Cori et al., CD4 dynamics in untreated HIV, 2015 · Mangal et al., AIDS 2017;31:1073 · RV217 acute infection cohort, NEJM 2016 · ACTG A5345 interruption study · Siliciano et al., Nat Med 2003 · Perelson &amp; Ribeiro, BMC Biology 2013;11:96 · Perelson et al., Math Biosci 1993;114:81 · WHO Consolidated HIV Guidelines (advanced HIV disease) · WHO/UNAIDS Pakistan World AIDS Day 2025 briefing.
+</footer>
+<script>
+// MODEL-START
+const REG={
+ 0:{n:'No ART',pot:0,q:1,mu:0,rf:1},
+ 1:{n:'DTG-based (TLD, WHO first-line)',pot:1,q:1.5,mu:1e-6,rf:.9},
+ 2:{n:'NNRTI-based (EFV/TDF/3TC)',pot:.995,q:3.5,mu:3e-4,rf:.1},
+ 3:{n:'Two NRTIs only (sub-optimal)',pot:.25,q:1,mu:1e-3,rf:.2}};
+function sim0(P){
+ const dt=.02,S=250,N=Math.round(P.years*365/dt);
+ const X=P.x||{},d=X.d||.06,del=X.del||.4,c=23,m=X.m||3.5,R0=X.R0||4.5,fl=X.fl||.0002,aL=X.aL||.00013,xi=X.xi||.0003,fit=.85,rho=X.rho||1.2e-4;
+ const tau=X.tau||.5,eta=(X.eta||1.35e-4)*P.speed,T0=tau*P.cd4,lam=d*T0,Re=R0/m;
+ const p=(P._p||1)*P.vlsp*R0*c*del/(d*(Re-1)*1000*T0),k=R0*c*del/(1000*p*T0);
+ const r=REG[P.reg];
+ let T=T0,I=0,Ir=0,L=0,V=X.v0||.001,Vr=0,H=1;
+ const o={t:[],cd4:[],vl:[],rf:[],L:[],H:[],art:[],T:[],I:[],aids:null};
+ for(let n=0;n<=N;n++){
+  const t=n*dt;
+  const on=P.reg>0&&t>=P.start*365&&!(P.intS>0&&t>=P.intS*365&&t<P.intS*365+P.intL*30.4);
+  const eW=on?r.pot*Math.pow(P.adh,r.q):0,eR=eW*r.rf;
+  if(n%S===0){
+   const vt=V+Vr,cd4=T+I+Ir+(1-tau)*P.cd4*H;
+   o.t.push(t/365);o.cd4.push(cd4);o.vl.push(vt);o.rf.push(vt>1?Vr/vt:0);
+   o.L.push(L);o.H.push(H);o.art.push(on);o.T.push(T);o.I.push(I+Ir);
+   if(o.aids===null&&t>180&&cd4<200)o.aids=t/365;
+  }
+  const ctl=1/(1+Math.exp(-(t-(X.cc||35))/(X.cw||8))),dE=del*(1+(m-1)*ctl*H*H*H);
+  const iw=k*(1-eW)*V*T,ir=k*fit*(1-eR)*Vr*T,mu=on?r.mu:1e-5;
+  const vt=V+Vr+1,dH=-eta*Math.max(0,Math.log10(vt)-1.5)*H+rho*(1-H)/(1+vt/200);
+  const dT=lam-d*T-iw-ir,dI=iw*(1-mu)*(1-fl)-dE*I+xi*L;
+  const dIr=ir+iw*mu*(1-fl)-dE*Ir,dL=iw*(1-mu)*fl-(aL+xi)*L;
+  const dV=1000*p*I-c*V,dVr=1000*p*Ir-c*Vr;
+  T=Math.max(0,T+dt*dT);I=Math.max(0,I+dt*dI);Ir=Math.max(0,Ir+dt*dIr);L=Math.max(0,L+dt*dL);
+  V=Math.max(1e-4,V+dt*dV);Vr=Math.max(1e-4,Vr+dt*dVr);H=Math.min(1,Math.max(.02,H+dt*dH));
+ }
+ return o;
+}
+function sim(P){ // calibrate so the untreated plateau at 6-12 months equals the requested set-point
+ if(P._c)return sim0(P);
+ const q=sim0({...P,reg:0,years:1.1,_c:1}),a=q.vl.slice(Math.round(.5*73),73).map(v=>Math.log10(Math.max(v,1)));
+ const m=a.reduce((x,y)=>x+y,0)/a.length;
+ return sim0({...P,_c:1,_p:P.vlsp/Math.pow(10,m)});
+}
+// MODEL-END
+
+const $=id=>document.getElementById(id),css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const DEF={cd4:850,vlsp:4.4,speed:1,reg:0,start:1,adh:90,intS:0,intL:6,years:15};
+const PRE={
+ "Untreated natural history":{reg:0},
+ "Early ART (DTG)":{reg:1,start:.5,adh:95},
+ "Late presenter":{reg:1,start:12.5,adh:90},
+ "Poor adherence → resistance":{reg:2,start:1,adh:60},
+ "Treatment interruption":{reg:1,start:1,adh:95,intS:4,intL:6},
+ "Rapid progressor":{reg:0,speed:2}};
+const FMT={cd4:v=>v,vlsp:v=>"10^"+v,speed:v=>v+"×",start:v=>v+" y",adh:v=>v+"%",intS:v=>+v?v+" y":"none",intL:v=>v+" mo"};
+let S={...DEF},o,idx=0,role="Patient",timer=null;
+const ROLES=["Patient","Clinician","Student"];
+function params(){return{...S,vlsp:Math.pow(10,S.vlsp),adh:S.adh/100,start:S.reg?S.start:99}}
+function vlTxt(v){return v<50?"<50":v>=1e6?(v/1e6).toFixed(1)+"M":Math.round(v).toLocaleString()}
+function status(i){
+ const c=o.cd4[i],v=o.vl[i],t=o.t[i],a=o.art[i];
+ if(t<.25)return["Acute infection","var(--warn)"];
+ if(a&&v<200)return["Suppressed (U=U)","var(--ok)"];
+ if(a&&v>=1000&&t>S.start+.5)return["Treatment failure","var(--bad)"];
+ if(c<200)return["Advanced HIV disease (AIDS)","var(--bad)"];
+ if(!a&&S.reg&&S.intS>0&&t>S.intS)return["Off treatment: rebound","var(--warn)"];
+ return[c<350?"Chronic, immune damage":"Chronic infection","var(--warn)"]}
+function oi(c){return c<50?"MAC, CMV retinitis; very high mortality risk":c<100?"Cryptococcal meningitis, cerebral toxoplasmosis; screen serum CrAg":c<200?"Pneumocystis pneumonia, TB, severe bacterial infection; cotrimoxazole prophylaxis":c<350?"Rising risk of TB, shingles, oral thrush":c<500?"Mild: TB and herpes zoster can appear":"Immune function largely preserved"}
+function text(i){
+ const c=Math.round(o.cd4[i]),v=o.vl[i],a=o.art[i],[st]=status(i),rf=o.rf[i],R=REG[S.reg];
+ if(role=="Patient"){
+  const l=[];
+  if(st.startsWith("Suppressed"))l.push("Your medicine is working. With an undetectable viral load you cannot pass HIV to a partner (U=U), and your immune system can recover. Take every dose.");
+  else if(st.startsWith("Treatment failure"))l.push("The virus is not under control despite treatment. Do not stop. Ask your doctor about adherence support and a resistance test.");
+  else if(st.startsWith("Off"))l.push("Stopping medicine lets the virus return, often within weeks. Restarting early limits the damage.");
+  else if(c<200)l.push("Your immune system is weak right now and infections are a real danger. Starting treatment promptly still lets it recover, so get tested for TB and begin medicine as soon as you can.");
+  else l.push("You may feel completely well while the virus slowly weakens your immune system. Treatment started now keeps you healthy and protects your family.");
+  l.push("HIV is not spread by touch, food, sharing a room or mosquitoes. You deserve respectful care.");
+  return"<ul>"+l.map(x=>"<li>"+x+"</li>").join("")+"</ul>"}
+ if(role=="Clinician"){
+  const l=["<b>CD4 "+c+"</b>: "+oi(c),"<b>Viral load</b>: "+vlTxt(v)+" copies/mL ("+Math.log10(Math.max(v,1)).toFixed(1)+" log₁₀)"];
+  l.push(!a&&!S.reg?"Not on ART. WHO: treat all, regardless of CD4; start promptly.":c<200?"Advanced HIV disease package: screen for TB, start cotrimoxazole, CrAg if CD4 &lt; 100, treat promptly.":"On ART: viral load at 6 and 12 months after starting, then yearly if suppressed. Failure = two consecutive VL ≥ 1000.");
+  if(rf>.2&&v>=1000)l.push("<span class=warn>Resistant virus dominates ("+Math.round(rf*100)+"% of virus). Obtain genotype and review the regimen.</span>");
+  if(S.reg)l.push("Regimen: "+R.n+" at "+S.adh+"% adherence. "+(S.reg==1?"High barrier to resistance, so low adherence tends to produce viraemia before mutations.":S.reg==2?"Low barrier: resistance appears readily when adherence is partial.":"Sub-optimal regimen: expect persistent viraemia and rapid resistance."));
+  return"<ul>"+l.map(x=>"<li>"+x+"</li>").join("")+"</ul>"}
+ const l=["Target cells T = "+o.T[i].toFixed(0)+" and infected cells = "+o.I[i].toFixed(1)+" cells/µL; latent reservoir at "+Math.round(o.L[i]/Math.max(...o.L)*100)+"% of its peak, in model units (invisible to ART, so stopping treatment lets virus rebound).",
+  "Immune reserve H = "+o.H[i].toFixed(2)+": falls with sustained viraemia (CD4 loss) and recovers on ART.",
+  "<code>dT/dt = λ − dT − kVT</code> · <code>dI/dt = kVT − δI</code> · <code>dV/dt = pI − cV</code>",
+  "Resistant fraction of virus: "+Math.round(rf*100)+"%. Resistance needs selective pressure: partial drug levels suppress wild-type virus but not mutants."];
+ return"<ul>"+l.map(x=>"<li>"+x+"</li>").join("")+"</ul>"}
+function metrics(){
+ const i=idx,c=o.cd4[i],v=o.vl[i],[st,col]=status(i),aids=o.aids;
+ const M=[["CD4 count",Math.round(c),"cells/µL"],["Viral load",vlTxt(v),"copies/mL"],["Stage","<span style=\"font-size:1rem;color:"+col+"\">"+st+"</span>",aids?"CD4 &lt; 200 at year "+aids.toFixed(1):"never below 200"],["Resistant virus",v>=1000?Math.round(o.rf[i]*100)+"%":"not measurable","genotyping needs VL ≥ 1000 · reservoir "+Math.round(o.L[i]/Math.max(...o.L)*100)+"% of peak"]];
+ $("metrics").innerHTML=M.map(m=>"<div class='card m'><small>"+m[0]+"</small><strong>"+m[1]+"</strong><br><span>"+m[2]+"</span></div>").join("");
+ $("tlabel").textContent="Year "+o.t[i].toFixed(1);$("tx").innerHTML=text(i)}
+function chart(cv,ys,log,max,bands,lines,col){
+ const x0=cv.clientWidth,h=cv.clientHeight,d=devicePixelRatio||1;cv.width=x0*d;cv.height=h*d;
+ const g=cv.getContext("2d");g.setTransform(d,0,0,d,0,0);
+ const L=48,Rr=8,T=6,B=20,W=x0-L-Rr,H=h-T-B,yrs=S.years;
+ const X=t=>L+t/yrs*W,Y=log?v=>T+(1-Math.log10(Math.max(v,1))/7)*H:v=>T+(1-Math.min(v,max)/max)*H;
+ g.font="11px system-ui";g.fillStyle=css("--art");
+ o.art.forEach((a,k)=>{if(a)g.fillRect(X(o.t[k]),T,X(5/365)-X(0)+.5,H)});
+ (bands||[]).forEach(b=>{g.fillStyle=b[2];g.fillRect(L,Y(b[1]),W,Y(b[0])-Y(b[1]))});
+ g.strokeStyle=css("--bd");g.fillStyle=css("--mut");g.textAlign="right";
+ const tk=log?[1,10,100,1e3,1e4,1e5,1e6,1e7]:[0,200,400,600,800,1000,1200].filter(v=>v<=max);
+ tk.forEach(v=>{g.beginPath();g.moveTo(L,Y(v));g.lineTo(L+W,Y(v));g.stroke();g.fillText(log?(v>=1e3?"10^"+Math.log10(v):v):v,L-5,Y(v)+4)});
+ g.textAlign="center";for(let t=0;t<=yrs;t+=3)g.fillText(t+"y",X(t),h-5);
+ (lines||[]).forEach(l=>{g.setLineDash([4,4]);g.strokeStyle=css("--mut");g.beginPath();g.moveTo(L,Y(l));g.lineTo(L+W,Y(l));g.stroke()});g.setLineDash([]);
+ g.strokeStyle=css(col);g.lineWidth=2;g.beginPath();ys.forEach((v,k)=>k?g.lineTo(X(o.t[k]),Y(v)):g.moveTo(X(o.t[k]),Y(v)));g.stroke();
+ g.strokeStyle=css("--fg");g.lineWidth=1;g.beginPath();g.moveTo(X(o.t[idx]),T);g.lineTo(X(o.t[idx]),T+H);g.stroke();
+ g.fillStyle=css(col);g.beginPath();g.arc(X(o.t[idx]),Y(ys[idx]),4,0,7);g.fill()}
+function draw(){
+ const mx=Math.max(1200,Math.ceil(Math.max(...o.cd4)/200)*200);
+ chart($("c1"),o.cd4,false,mx,[[0,200,"rgba(220,38,38,.13)"],[200,500,"rgba(217,119,6,.08)"]],[],"--acc");
+ chart($("c2"),o.vl,true,0,[],[50,200],"--bad")}
+function run(){o=sim(params());$("scrub").max=o.t.length-1;idx=Math.min(idx,o.t.length-1);$("scrub").value=idx;metrics();draw()}
+function sync(){Object.keys(FMT).forEach(k=>{$(k).value=S[k];$("o_"+k).textContent=FMT[k](S[k])});$("reg").value=S.reg;
+ ["start","adh","intS","intL"].forEach(k=>$(k).disabled=!+S.reg);$("intL").disabled=!+S.reg||!+S.intS}
+$("reg").innerHTML=Object.entries(REG).map(([k,v])=>"<option value="+k+">"+v.n+"</option>").join("");
+Object.keys(FMT).forEach(k=>$(k).oninput=e=>{S[k]=+e.target.value;sync();run()});
+$("reg").onchange=e=>{S.reg=+e.target.value;sync();run()};
+$("presets").innerHTML=Object.keys(PRE).map(k=>"<button>"+k+"</button>").join("");
+[...$("presets").children].forEach(b=>b.onclick=()=>{S={...DEF,...PRE[b.textContent]};idx=0;sync();run();
+ [...$("presets").children].forEach(x=>x.classList.toggle("on",x==b))});
+$("tabs").innerHTML=ROLES.map(r=>"<button class='"+(r==role?"on":"")+"'>"+r+" view</button>").join("");
+[...$("tabs").children].forEach((b,k)=>b.onclick=()=>{role=ROLES[k];[...$("tabs").children].forEach(x=>x.classList.toggle("on",x==b));metrics()});
+$("scrub").oninput=e=>{idx=+e.target.value;metrics();draw()};
+$("play").onclick=()=>{if(timer){clearInterval(timer);timer=null;$("play").textContent="▶ Play";return}
+ $("play").textContent="❚❚ Pause";if(idx>=o.t.length-1)idx=0;
+ timer=setInterval(()=>{idx=Math.min(idx+4,o.t.length-1);$("scrub").value=idx;metrics();draw();if(idx>=o.t.length-1){clearInterval(timer);timer=null;$("play").textContent="▶ Play"}},40)};
+$("csv").onclick=()=>{const r=["year,cd4,viral_load,resistant_fraction,latent_reservoir"];o.t.forEach((t,k)=>r.push([t.toFixed(3),o.cd4[k].toFixed(1),o.vl[k].toFixed(2),o.rf[k].toFixed(4),o.L[k].toFixed(4)].join(",")));
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([r.join("\n")],{type:"text/csv"}));a.download="hiv_simulation.csv";a.click()};
+addEventListener("resize",draw);
+S={...DEF,reg:1,start:12.5,adh:90};sync();run();idx=0;
+</script>
+</body>
+</html>
